@@ -6,7 +6,18 @@ import {
 } from './data.js'
 
 const STORAGE_KEY = 'betterday-prototype-v1'
+const LAST_KEY = 'betterday-prototype-last'
 const emptyDraft = () => ({ habit: null, customName: '', customInfo: '', dur: null, repeat: 'Every day', time: null, reminderOn: true, reminder: '5' })
+// Settings offered by the "Use again" card until the participant saves an activity of their own.
+const DEFAULT_LAST = { habit: 'SB', customName: '', customInfo: '', dur: 10, repeat: 'Every day', time: '15:00', reminderOn: true, reminder: '5' }
+
+function loadLast() {
+  try {
+    const raw = localStorage.getItem(LAST_KEY)
+    if (raw) { const parsed = JSON.parse(raw); if (parsed && parsed.habit && parsed.dur && parsed.time) return parsed }
+  } catch { /* ignore */ }
+  return DEFAULT_LAST
+}
 
 function loadActivities() {
   try {
@@ -18,6 +29,7 @@ function loadActivities() {
 
 export default function App() {
   const [acts, setActs] = useState(loadActivities)
+  const [last, setLast] = useState(loadLast)
   const [screen, setScreen] = useState('home')
   const [editMode, setEditMode] = useState(false)
   const [toast, setToast] = useState(null)
@@ -34,6 +46,13 @@ export default function App() {
   const [result, setResult] = useState(null) // 'full' | 'early'
 
   useEffect(() => { try { localStorage.setItem(STORAGE_KEY, JSON.stringify(acts)) } catch { /* ignore */ } }, [acts])
+  useEffect(() => { try { localStorage.setItem(LAST_KEY, JSON.stringify(last)) } catch { /* ignore */ } }, [last])
+
+  // Match the phone's browser bar to the screen: blue on Home, light grey elsewhere.
+  useEffect(() => {
+    const meta = document.querySelector('meta[name="theme-color"]')
+    if (meta) meta.setAttribute('content', screen === 'home' ? '#0088FF' : '#F2F3F7')
+  }, [screen])
 
   // Toasts disappear after 4 seconds.
   useEffect(() => {
@@ -61,11 +80,21 @@ export default function App() {
   const draftInfo = draft.habit === 'custom' ? draft.customInfo : draft.habit ? HABITS[draft.habit].info : ''
   const takenTimes = new Set(acts.map((a) => a.time))
 
+  // "Use again": fill in the last saved settings and go straight to Review.
+  // If that time is already taken today, keep the habit and length and ask for a new time.
+  const lastTaken = takenTimes.has(last.time)
+  const useAgain = () => {
+    const d = { ...emptyDraft(), ...last }
+    if (lastTaken) { setDraft({ ...d, time: null }); setScreen('add3') } else { setDraft(d); setScreen('review') }
+  }
+
   const saveNew = () => {
     setSaving(true)
     setTimeout(() => {
       const snapshot = acts
       const a = newActivityFromDraft(draft)
+      const { habit, customName, customInfo, dur, repeat, time, reminderOn, reminder } = draft
+      setLast({ habit, customName, customInfo, dur, repeat, time, reminderOn, reminder })
       setActs([...acts.map((x) => ({ ...x, isNew: false })), a])
       setSaving(false)
       setScreen('home')
@@ -113,25 +142,40 @@ export default function App() {
   useEffect(() => { if (screen === 'timer' && timer.left === 0) finish('full') }, [timer.left, screen]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const resetDemo = () => {
-    try { localStorage.removeItem(STORAGE_KEY) } catch { /* ignore */ }
-    setActs(seedActivities()); setEditMode(false); setDraft(emptyDraft()); setScreen('home')
+    try { localStorage.removeItem(STORAGE_KEY); localStorage.removeItem(LAST_KEY) } catch { /* ignore */ }
+    setActs(seedActivities()); setLast(DEFAULT_LAST); setEditMode(false); setDraft(emptyDraft()); setScreen('home')
     showToast('Demo data reset', 'ready for the next participant')
   }
 
   return (
     <div className="app">
+      <StatusBar light={screen === 'home'} />
+      <div className="device-home" />
       {screen === 'home' && (
         <Home acts={sorted} editMode={editMode} onToggleEdit={() => { setEditMode(!editMode); setToast(null) }}
           onCard={(id) => (editMode ? openEdit(id) : openActivity(id))} onAdd={startAdd} onReset={resetDemo} />
       )}
 
       {screen === 'add1' && (
-        <StepScreen step={1} label="Habit" onBack={fromReview ? cancelReviewEdit : goHome} onCancel={fromReview ? cancelReviewEdit : cancelAdd}
+        <StepScreen step={1} label="Habit" onBack={fromReview ? cancelReviewEdit : cancelAdd} showCancel={false}
           bottom={<StepBottom ok={!!draft.habit} hint="Select a habit to continue" okText={`${draftName} selected`} fromReview={fromReview}
             onNext={() => setScreen('add2')} onCancelEdit={cancelReviewEdit} onConfirmEdit={confirmReviewEdit} />}>
           <h1 className="headline">Choose a habit</h1>
           <p className="subtitle">Pick one. You can change it before saving.</p>
-          <div className="label" style={{ marginTop: 22 }}>All habits</div>
+          {!fromReview && (
+            <div className="use-again">
+              <div className="k">Use again · your last settings</div>
+              <div className="row">
+                <div className="ic"><Icon name={last.habit === 'custom' ? 'sparkles' : HABITS[last.habit].icon} size={24} /></div>
+                <div className="grow">
+                  <div className="t">{last.habit === 'custom' ? last.customName : HABITS[last.habit].name}</div>
+                  <div className="s">{last.dur} min · {last.repeat} · {lastTaken ? 'pick a new time' : fmtTime(last.time)}</div>
+                </div>
+                <button className="use" onClick={useAgain}>Use</button>
+              </div>
+            </div>
+          )}
+          <div className="label" style={{ marginTop: fromReview ? 22 : 20 }}>All habits</div>
           <div className="grid2" style={{ marginTop: 0 }}>
             {HABIT_ORDER.map((k) => (
               <button key={k} className={'opt' + (draft.habit === k ? ' sel' : '')} onClick={() => setDraft({ ...draft, habit: k })}>
@@ -472,6 +516,20 @@ function ActivityCard({ a, side, editMode, onClick }) {
 }
 
 // ---------- shared pieces ----------
+// iOS-style status bar; only visible when the app is shown in a phone frame on a computer.
+function StatusBar({ light }) {
+  return (
+    <div className={'device-status' + (light ? ' light' : '')} aria-hidden="true">
+      <span>9:41</span>
+      <span className="icons">
+        <svg width="18" height="12" viewBox="0 0 18 12" fill="currentColor"><rect x="0" y="8" width="3" height="4" rx="1" /><rect x="5" y="5.5" width="3" height="6.5" rx="1" /><rect x="10" y="3" width="3" height="9" rx="1" /><rect x="15" y="0" width="3" height="12" rx="1" /></svg>
+        <svg width="16" height="12" viewBox="0 0 16 12" fill="currentColor"><path d="M8 2.6c2.2 0 4.2.8 5.7 2.2l1.2-1.3C13 1.8 10.6.8 8 .8S3 1.8 1.1 3.5l1.2 1.3C3.8 3.4 5.8 2.6 8 2.6zm0 3.6c1.2 0 2.3.4 3.2 1.2l1.2-1.3C11.2 5 9.7 4.4 8 4.4S4.8 5 3.6 6.1l1.2 1.3c.9-.8 2-1.2 3.2-1.2zM8 9.8 10 7.7c-.5-.4-1.2-.7-2-.7s-1.5.3-2 .7z" /></svg>
+        <svg width="27" height="13" viewBox="0 0 27 13" fill="none"><rect x="0.5" y="0.5" width="23" height="12" rx="3.5" stroke="currentColor" opacity="0.4" /><rect x="2" y="2" width="20" height="9" rx="2" fill="currentColor" /><path d="M25 4.5v4c.8-.3 1.3-1.1 1.3-2s-.5-1.7-1.3-2z" fill="currentColor" opacity="0.4" /></svg>
+      </span>
+    </div>
+  )
+}
+
 function TopBar({ title, onBack, action, onAction }) {
   return (
     <div className="topbar">
@@ -484,14 +542,14 @@ function TopBar({ title, onBack, action, onAction }) {
   )
 }
 
-function StepScreen({ step, title = 'New Activity', label, onBack, onCancel, bottom, children }) {
+function StepScreen({ step, title = 'New Activity', label, onBack, onCancel, showCancel = true, bottom, children }) {
   return (
     <div className="screen">
       <div className="topbar">
         <div className="topbar-row">
           <div><button className="circle-btn" onClick={onBack} aria-label="Back"><Icon name="chevronLeft" size={22} /></button></div>
           <div className="topbar-title">{title}</div>
-          <button className="topbar-action" onClick={onCancel}>Cancel</button>
+          {showCancel ? <button className="topbar-action" onClick={onCancel}>Cancel</button> : <span />}
         </div>
         <div className="stepbars">{[1, 2, 3].map((n) => <span key={n} className={n <= step ? 'on' : ''} />)}</div>
         <div className="step-label">{step <= 3 ? `Step ${step} of 3 · ${label}` : label}</div>
