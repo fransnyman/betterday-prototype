@@ -122,12 +122,12 @@ button { font: inherit; color: inherit; border: 0; background: none; padding: 0;
 .circle-btn { width: 40px; height: 40px; border-radius: 20px; background: #fff; box-shadow: var(--shadow); display: grid; place-items: center; color: var(--ink); }
 .topbar-title { text-align: center; font-size: 17px; font-weight: 600; }
 .topbar-action { justify-self: end; color: var(--blue); font-size: 17px; }
-.stepbars { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin: 12px 8px 0; }
+.stepbars { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin: 8px 8px 0; }
 .stepbars span { height: 5px; border-radius: 3px; background: #d7dbe3; }
 .stepbars span.on { background: var(--blue); }
 .step-label { margin: 7px 8px 0; font-size: 13px; font-weight: 500; color: var(--gray); }
 
-.content { padding: 18px 24px 24px; }
+.content { padding: 12px 24px 24px; }
 .headline { margin: 0; font-size: 30px; font-weight: 700; letter-spacing: -0.5px; line-height: 1.15; }
 .subtitle { margin: 6px 0 0; font-size: 16px; color: var(--gray); }
 .label { margin: 24px 0 10px; font-size: 12px; font-weight: 600; letter-spacing: 0.5px; color: var(--gray); text-transform: uppercase; }
@@ -141,13 +141,21 @@ button { font: inherit; color: inherit; border: 0; background: none; padding: 0;
 .grid3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
 .grid4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
 
-.opt { position: relative; min-width: 0; background: #fff; border-radius: 20px; box-shadow: var(--shadow); padding: 16px; text-align: left; border: 2px solid transparent; transition: border-color 0.12s, background 0.12s; }
+.opt { position: relative; min-width: 0; background: #fff; border-radius: 20px; box-shadow: var(--shadow); padding: 14px; text-align: left; border: 2px solid transparent; transition: border-color 0.12s, background 0.12s; }
 .opt.sel { border-color: var(--blue); background: var(--selected); }
 .radio { position: absolute; top: 14px; right: 14px; width: 22px; height: 22px; border-radius: 11px; border: 1.5px solid #c9ced8; background: #fff; }
 .opt.sel .radio { border: 0; background: var(--blue); display: grid; place-items: center; color: #fff; }
-.habit-tile { width: 40px; height: 40px; border-radius: 12px; background: var(--soft); color: var(--tab-blue); display: grid; place-items: center; }
-.opt-title { margin-top: 26px; font-size: 17px; font-weight: 600; }
-.opt-sub { margin-top: 3px; font-size: 13px; color: var(--gray); }
+.habit-tile { width: 44px; height: 44px; border-radius: 22px; background: var(--soft); color: var(--tab-blue); display: grid; place-items: center; }
+.opt-title { margin-top: 14px; font-size: 17px; font-weight: 600; }
+.opt-sub { margin-top: 1px; font-size: 13px; color: var(--gray); }
+.use-again { margin-top: 16px; padding: 14px 18px 16px; border-radius: 24px; color: #fff; background: linear-gradient(120deg, #63b8ff 0%, #3a86ee 50%, #1f63e0 100%); box-shadow: 0 12px 26px rgba(0, 107, 235, 0.28); }
+.use-again .k { font-size: 11px; font-weight: 600; letter-spacing: 0.9px; text-transform: uppercase; opacity: 0.88; }
+.use-again .row { display: flex; align-items: center; gap: 14px; margin-top: 10px; }
+.use-again .ic { width: 44px; height: 44px; border-radius: 22px; background: rgba(255, 255, 255, 0.22); display: grid; place-items: center; flex: none; }
+.use-again .grow { flex: 1; min-width: 0; }
+.use-again .t { font-size: 19px; font-weight: 600; letter-spacing: -0.2px; }
+.use-again .s { font-size: 14px; opacity: 0.92; margin-top: 2px; }
+.use-again .use { flex: none; height: 32px; padding: 0 17px; border-radius: 16px; background: #fff; color: var(--blue); font-size: 15px; font-weight: 700; }
 .custom-card { grid-column: 1 / -1; display: flex; align-items: center; gap: 12px; padding: 14px 16px; background: #fff; border: 1.5px dashed var(--blue); border-radius: 20px; text-align: left; }
 .custom-card .grow { flex: 1; }
 .custom-card .t { font-size: 16px; font-weight: 600; }
@@ -324,7 +332,7 @@ button { font: inherit; color: inherit; border: 0; background: none; padding: 0;
 @media (hover: hover) and (pointer: fine) and (min-width: 600px) and (min-height: 600px) {
   html, body { background: radial-gradient(circle at 50% 35%, #f1f4f9 0%, #d8dde6 75%); }
   .app {
-    --safe-top: 47px;
+    --safe-top: 44px;
     --safe-bottom: 20px;
     width: 390px;
     max-width: none;
@@ -333,7 +341,7 @@ button { font: inherit; color: inherit; border: 0; background: none; padding: 0;
     border-radius: 54px;
     box-shadow: 0 0 0 11px #16181d, 0 0 0 12.5px #4a4e57, 0 30px 70px rgba(17, 24, 39, 0.35);
   }
-  .device-status { display: flex; position: absolute; top: 0; left: 0; right: 0; height: 47px; z-index: 9; align-items: center; justify-content: space-between; padding: 5px 28px 0 46px; font-size: 16px; font-weight: 600; color: var(--ink); pointer-events: none; }
+  .device-status { display: flex; position: absolute; top: 0; left: 0; right: 0; height: 44px; z-index: 9; align-items: center; justify-content: space-between; padding: 5px 28px 0 46px; font-size: 16px; font-weight: 600; color: var(--ink); pointer-events: none; }
   .device-status.light { color: #fff; }
   .device-status .icons { display: flex; align-items: center; gap: 6px; }
   .device-home { display: block; position: absolute; bottom: 8px; left: 50%; width: 134px; height: 5px; margin-left: -67px; border-radius: 3px; background: var(--ink); z-index: 12; pointer-events: none; }
