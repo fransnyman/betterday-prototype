@@ -1,0 +1,598 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { Icon, LogoMark, Clock } from './icons.jsx'
+import {
+  HABITS, HABIT_ORDER, CUSTOM_IDEAS, DURATIONS, REPEATS, TIMES, OTHER_TIMES, REMINDERS,
+  fmtHome, fmtTime, reminderLabel, seedActivities, newActivityFromDraft, sortByTime, toMin,
+} from './data.js'
+
+const STORAGE_KEY = 'betterday-prototype-v1'
+const emptyDraft = () => ({ habit: null, customName: '', customInfo: '', dur: null, repeat: 'Every day', time: null, reminderOn: true, reminder: '5' })
+
+function loadActivities() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY)
+    if (raw) { const parsed = JSON.parse(raw); if (Array.isArray(parsed) && parsed.length) return parsed }
+  } catch { /* storage unavailable: start from the sample data */ }
+  return seedActivities()
+}
+
+export default function App() {
+  const [acts, setActs] = useState(loadActivities)
+  const [screen, setScreen] = useState('home')
+  const [editMode, setEditMode] = useState(false)
+  const [toast, setToast] = useState(null)
+  const [dialog, setDialog] = useState(null) // 'discard' | 'end'
+  const [sheet, setSheet] = useState(null) // 'ideas' | 'other'
+  const [draft, setDraft] = useState(emptyDraft)
+  const [fromReview, setFromReview] = useState(false)
+  const draftBackup = useRef(null)
+  const [saving, setSaving] = useState(false)
+  const [editId, setEditId] = useState(null)
+  const [editDraft, setEditDraft] = useState(null)
+  const [activeId, setActiveId] = useState(null)
+  const [timer, setTimer] = useState({ total: 600, left: 600, running: true })
+  const [result, setResult] = useState(null) // 'full' | 'early'
+
+  useEffect(() => { try { localStorage.setItem(STORAGE_KEY, JSON.stringify(acts)) } catch { /* ignore */ } }, [acts])
+
+  // Toasts disappear after 4 seconds.
+  useEffect(() => {
+    if (!toast) return
+    const t = setTimeout(() => setToast(null), 4000)
+    return () => clearTimeout(t)
+  }, [toast])
+
+  const sorted = useMemo(() => sortByTime(acts), [acts])
+  const byId = (id) => acts.find((a) => a.id === id)
+  const showToast = (title, rest, undoSnapshot) => setToast({ title, rest, undo: undoSnapshot || null, key: Date.now() })
+  const undo = () => { if (toast?.undo) { setActs(toast.undo); showToast('Undone', 'your last change was reverted') } }
+
+  const goHome = () => { setDialog(null); setSheet(null); setScreen('home') }
+
+  // ---------- add flow ----------
+  const startAdd = () => { setDraft(emptyDraft()); setFromReview(false); setEditMode(false); setToast(null); setScreen('add1') }
+  const hasChoices = draft.habit || draft.dur || draft.time
+  const cancelAdd = () => { if (hasChoices) setDialog('discard'); else goHome() }
+  const editFromReview = (step) => { draftBackup.current = { ...draft }; setFromReview(true); setScreen(step) }
+  const cancelReviewEdit = () => { setDraft(draftBackup.current); setFromReview(false); setScreen('review') }
+  const confirmReviewEdit = () => { setFromReview(false); setScreen('review') }
+  const draftName = draft.habit === 'custom' ? draft.customName : draft.habit ? HABITS[draft.habit].name : ''
+  const draftIcon = draft.habit === 'custom' ? 'sparkles' : draft.habit ? HABITS[draft.habit].icon : 'sparkles'
+  const draftInfo = draft.habit === 'custom' ? draft.customInfo : draft.habit ? HABITS[draft.habit].info : ''
+  const takenTimes = new Set(acts.map((a) => a.time))
+
+  const saveNew = () => {
+    setSaving(true)
+    setTimeout(() => {
+      const snapshot = acts
+      const a = newActivityFromDraft(draft)
+      setActs([...acts.map((x) => ({ ...x, isNew: false })), a])
+      setSaving(false)
+      setScreen('home')
+      showToast('Added', `${a.name} at ${fmtTime(a.time)}`, snapshot)
+    }, 900)
+  }
+
+  // ---------- edit existing ----------
+  const openEdit = (id) => {
+    const a = byId(id)
+    setEditId(id)
+    setEditDraft({ dur: a.dur, repeat: a.repeat, time: a.time, reminderOn: a.reminderOn, reminder: a.reminder })
+    setToast(null)
+    setScreen('edit')
+  }
+  const editAct = editId ? byId(editId) : null
+  const dirty = !!(editAct && editDraft && ['dur', 'repeat', 'time', 'reminderOn', 'reminder'].some((k) => editAct[k] !== editDraft[k]))
+  const saveEdit = () => {
+    const snapshot = acts
+    setActs(acts.map((a) => (a.id === editId ? { ...a, ...editDraft } : a)))
+    setScreen('home')
+    showToast('Saved', `${editAct.name} at ${fmtTime(editDraft.time)}`, snapshot)
+  }
+
+  // ---------- activity + timer ----------
+  const openActivity = (id) => { setActiveId(id); setToast(null); setScreen('activity') }
+  const active = activeId ? byId(activeId) : null
+  const startTimer = () => { const total = active.dur * 60; setTimer({ total, left: total, running: true }); setScreen('timer') }
+  useEffect(() => {
+    if (screen !== 'timer' || !timer.running) return
+    const t = setInterval(() => setTimer((s) => ({ ...s, left: Math.max(0, s.left - 1) })), 1000)
+    return () => clearInterval(t)
+  }, [screen, timer.running])
+  const finish = (kind) => {
+    setDialog(null)
+    setResult(kind)
+    const elapsed = timer.total - timer.left
+    setActs(acts.map((a) => {
+      if (a.id !== activeId) return a
+      if (kind === 'full') return { ...a, status: 'done' }
+      return a.status === 'done' ? a : { ...a, status: 'early', elapsed }
+    }))
+    setScreen('done')
+  }
+  useEffect(() => { if (screen === 'timer' && timer.left === 0) finish('full') }, [timer.left, screen]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  const resetDemo = () => {
+    try { localStorage.removeItem(STORAGE_KEY) } catch { /* ignore */ }
+    setActs(seedActivities()); setEditMode(false); setDraft(emptyDraft()); setScreen('home')
+    showToast('Demo data reset', 'ready for the next participant')
+  }
+
+  return (
+    <div className="app">
+      {screen === 'home' && (
+        <Home acts={sorted} editMode={editMode} onToggleEdit={() => { setEditMode(!editMode); setToast(null) }}
+          onCard={(id) => (editMode ? openEdit(id) : openActivity(id))} onAdd={startAdd} onReset={resetDemo} />
+      )}
+
+      {screen === 'add1' && (
+        <StepScreen step={1} label="Habit" onBack={fromReview ? cancelReviewEdit : goHome} onCancel={fromReview ? cancelReviewEdit : cancelAdd}
+          bottom={<StepBottom ok={!!draft.habit} hint="Select a habit to continue" okText={`${draftName} selected`} fromReview={fromReview}
+            onNext={() => setScreen('add2')} onCancelEdit={cancelReviewEdit} onConfirmEdit={confirmReviewEdit} />}>
+          <h1 className="headline">Choose a habit</h1>
+          <p className="subtitle">Pick one. You can change it before saving.</p>
+          <div className="label" style={{ marginTop: 22 }}>All habits</div>
+          <div className="grid2" style={{ marginTop: 0 }}>
+            {HABIT_ORDER.map((k) => (
+              <button key={k} className={'opt' + (draft.habit === k ? ' sel' : '')} onClick={() => setDraft({ ...draft, habit: k })}>
+                <div className="habit-tile"><Icon name={HABITS[k].icon} size={22} /></div>
+                <span className="radio">{draft.habit === k && <Icon name="check" size={14} stroke={3} />}</span>
+                <div className="opt-title">{HABITS[k].name}</div>
+                <div className="opt-sub">{HABITS[k].short}</div>
+              </button>
+            ))}
+            <button className={'custom-card' + (draft.habit === 'custom' ? ' sel' : '')} style={draft.habit === 'custom' ? { borderStyle: 'solid', background: 'var(--selected)' } : null} onClick={() => setSheet('ideas')}>
+              <div className="habit-tile"><Icon name="sparkles" size={22} /></div>
+              <div className="grow">
+                <div className="t">{draft.habit === 'custom' ? draft.customName : 'Create your own'}</div>
+                <div className="s">{draft.habit === 'custom' ? 'Your own habit · tap to change' : 'Pick from ideas'}</div>
+              </div>
+              <Icon name="chevronRight" size={18} className="chev" />
+            </button>
+          </div>
+        </StepScreen>
+      )}
+
+      {screen === 'add2' && (
+        <StepScreen step={2} label="Target" onBack={fromReview ? cancelReviewEdit : () => setScreen('add1')} onCancel={fromReview ? cancelReviewEdit : cancelAdd}
+          bottom={<StepBottom ok={!!draft.dur} hint="Choose a duration to continue" okText={`${draft.dur} min · ${draft.repeat}`} fromReview={fromReview}
+            onNext={() => setScreen('add3')} onCancelEdit={cancelReviewEdit} onConfirmEdit={confirmReviewEdit} />}>
+          <h1 className="headline">How long is each break?</h1>
+          <p className="subtitle">Short breaks are easier to keep up.</p>
+          {!fromReview && <div className="chip">{draftName}<span className="sep" /><button className="change" onClick={() => setScreen('add1')}>Change</button></div>}
+          <div className="grid2">
+            {DURATIONS.map((d) => (
+              <button key={d.v} className={'opt dur' + (draft.dur === d.v ? ' sel' : '')} onClick={() => setDraft({ ...draft, dur: d.v })}>
+                <span className="radio">{draft.dur === d.v && <Icon name="check" size={14} stroke={3} />}</span>
+                <div><span className="v">{d.v}</span><span className="u">min</span></div>
+                {d.rec ? <span className="badge-rec">Recommended</span> : <div className="cap">{d.cap}</div>}
+              </button>
+            ))}
+          </div>
+          <div className="label">How often</div>
+          <Segmented options={REPEATS.map((r) => ({ v: r, label: r }))} value={draft.repeat} onChange={(v) => setDraft({ ...draft, repeat: v })} />
+          <div className="hint-small">Every day is selected by default.</div>
+        </StepScreen>
+      )}
+
+      {screen === 'add3' && (
+        <StepScreen step={3} label="Time" onBack={fromReview ? cancelReviewEdit : () => setScreen('add2')} onCancel={fromReview ? cancelReviewEdit : cancelAdd}
+          bottom={<StepBottom ok={!!draft.time} hint="Choose a time to continue" okText={draft.time ? `${fmtTime(draft.time)} · Reminder: ${reminderLabel(draft.reminderOn, draft.reminder)}` : ''}
+            nextLabel="Confirm & review" fromReview={fromReview} onNext={() => setScreen('review')} onCancelEdit={cancelReviewEdit} onConfirmEdit={confirmReviewEdit} />}>
+          <h1 className="headline">When should it start?</h1>
+          <p className="subtitle">Free times in today’s plan.</p>
+          {!fromReview && (
+            <div className="chip">{draftName}<span className="dot">·</span>{draft.dur} min<span className="dot">·</span>{draft.repeat}<span className="sep" />
+              <button className="change" onClick={() => setScreen('add2')}>Change</button></div>
+          )}
+          <div className="grid3" style={{ marginTop: 20 }}>
+            {TIMES.map((t) => {
+              const taken = takenTimes.has(t)
+              return (
+                <button key={t} disabled={taken} className={'opt time-opt' + (draft.time === t ? ' sel' : '')} style={taken ? { opacity: 0.5 } : null} onClick={() => setDraft({ ...draft, time: t })}>
+                  <span className="radio"><Icon name="check" size={12} stroke={3} /></span>
+                  <div className="v">{t}</div>
+                  <div className={'cap' + (taken ? ' gray' : '')}>{taken ? 'Taken' : 'Free'}</div>
+                </button>
+              )
+            })}
+            {(() => {
+              const otherSel = draft.time && OTHER_TIMES.includes(draft.time)
+              return (
+                <button className={'opt time-opt' + (otherSel ? ' sel' : '')} onClick={() => setSheet('other')}>
+                  <span className="radio"><Icon name="check" size={12} stroke={3} /></span>
+                  {otherSel ? <div className="v">{draft.time}</div> : <div className="other"><Icon name="clock" size={18} />Other…</div>}
+                  <div className="cap gray">{otherSel ? 'Other time' : 'More times'}</div>
+                </button>
+              )
+            })()}
+          </div>
+          <div className="panel" style={{ marginTop: 24 }}>
+            <ReminderControl on={draft.reminderOn} value={draft.reminder} onToggle={() => setDraft({ ...draft, reminderOn: !draft.reminderOn })} onChange={(v) => setDraft({ ...draft, reminder: v })} />
+          </div>
+          {draft.time && (
+            <div className="plan-check"><Icon name="checkCircle" size={18} />Fits your plan – nothing else at {fmtTime(draft.time)}</div>
+          )}
+        </StepScreen>
+      )}
+
+      {screen === 'review' && (
+        <StepScreen step={4} title="Review" label="Review · all 3 steps done" onBack={() => setScreen('add3')} onCancel={() => setDialog('discard')}
+          bottom={
+            <div className="bottombar">
+              <div className="bottom-hint">You can undo right after saving.</div>
+              <button className="btn primary" onClick={saveNew} disabled={saving} style={saving ? { background: 'var(--grad)', opacity: 0.75 } : null}>
+                {saving ? (<><span className="spinner" />Saving…</>) : 'Save to My Day'}
+              </button>
+            </div>
+          }>
+          <h1 className="headline">Check your new activity</h1>
+          <p className="subtitle">Tap a row to change it.</p>
+          <div className="summary">
+            <div className="summary-top">
+              <div className="ic"><Icon name={draftIcon} size={26} /></div>
+              <div className="grow"><div className="t">{draftName}</div><div className="s">{draftInfo}</div></div>
+              <button className="pill-edit" onClick={() => editFromReview('add1')}>Edit</button>
+            </div>
+            <SumRow icon="timer" k="Duration" v={`${draft.dur} min`} onEdit={() => editFromReview('add2')} />
+            <SumRow icon="repeat" k="Repeat" v={draft.repeat} onEdit={() => editFromReview('add2')} />
+            <SumRow icon="clock" k="Time" v={fmtTime(draft.time)} onEdit={() => editFromReview('add3')} />
+            <SumRow icon="bell" k="Reminder" v={reminderLabel(draft.reminderOn, draft.reminder)} onEdit={() => editFromReview('add3')} />
+          </div>
+          <div className="day-head"><div className="label">In your day</div><div className="ok-chip"><Icon name="checkCircle" size={14} />No clashes</div></div>
+          <DayPreview acts={sorted} time={draft.time} name={draftName} />
+        </StepScreen>
+      )}
+
+      {screen === 'edit' && editAct && editDraft && (
+        <div className="screen">
+          <TopBar title="Edit activity" onBack={goHome} />
+          <div className="scroll"><div className="content" style={{ paddingTop: 6 }}>
+            <div className="hero">
+              <div className={'big-tile' + (editAct.seededDone ? ' green' : '')}><Icon name={editAct.seededDone ? 'check' : editAct.icon} size={26} stroke={editAct.seededDone ? 3 : 2} /></div>
+              <div>
+                <div className="t">{editAct.name}</div>
+                <div className="s">{editAct.info}</div>
+                <div className={'note' + (editAct.seededDone ? ' green' : '')}>{editAct.seededDone ? `Done today at ${editAct.doneAt} · changes start tomorrow` : 'Changes apply from today'}</div>
+              </div>
+            </div>
+            <div className="label">Duration</div>
+            <div className="grid4">
+              {[5, 10, 15, 20].map((v) => (
+                <button key={v} className={'opt mini' + (editDraft.dur === v ? ' sel' : '')} onClick={() => setEditDraft({ ...editDraft, dur: v })}>
+                  <span className="radio"><Icon name="check" size={12} stroke={3} /></span>
+                  <div className="v">{v}</div><div className="cap">min</div>
+                </button>
+              ))}
+            </div>
+            <div className="label">How often</div>
+            <Segmented options={REPEATS.map((r) => ({ v: r, label: r }))} value={editDraft.repeat} onChange={(v) => setEditDraft({ ...editDraft, repeat: v })} />
+            <div className="label">Start time</div>
+            <div className="grid3">
+              {editAct.options.map((t) => (
+                <button key={t} className={'opt time-opt' + (editDraft.time === t ? ' sel' : '')} onClick={() => setEditDraft({ ...editDraft, time: t })}>
+                  <span className="radio"><Icon name="check" size={12} stroke={3} /></span>
+                  <div className="v">{fmtTime(t)}</div>
+                  <div className="cap">{t === editAct.baseTime ? 'Usual' : 'Free'}</div>
+                </button>
+              ))}
+            </div>
+            <div className="panel" style={{ marginTop: 24 }}>
+              <ReminderControl on={editDraft.reminderOn} value={editDraft.reminder} onToggle={() => setEditDraft({ ...editDraft, reminderOn: !editDraft.reminderOn })} onChange={(v) => setEditDraft({ ...editDraft, reminder: v })} />
+            </div>
+          </div></div>
+          <div className="bottombar">
+            <div className="bottom-hint">{dirty ? 'Unsaved changes · tap Save to apply' : 'No changes yet'}</div>
+            <div className="btn-row">
+              <button className="btn secondary" onClick={goHome}>Cancel</button>
+              <button className="btn primary" disabled={!dirty} onClick={saveEdit}>Save</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {screen === 'activity' && active && (
+        <div className="screen">
+          <TopBar title={active.name} onBack={goHome} />
+          <div className="scroll"><div className="content" style={{ paddingTop: 6 }}>
+            <div className="hero">
+              <div className="big-tile"><Icon name={active.icon} size={28} /></div>
+              <div>
+                <div className="t" style={{ fontSize: 18 }}>{active.desc}</div>
+                <div className="s" style={{ fontSize: 15 }}>Today at {fmtTime(active.time)} · {active.dur} min</div>
+                {active.status === 'done' && <span className="done-chip"><Icon name="checkCircle" size={13} />Done today · you can do it again</span>}
+              </div>
+            </div>
+            <div className="label">Why it helps</div>
+            <div className="benefits">
+              {active.benefits.map((b, i) => (
+                <div className="benefit" key={b}><span className="bt"><Icon name={['zap', 'target', 'heart'][i]} size={18} /></span>{b}</div>
+              ))}
+            </div>
+            <div className="clock-wrap"><Clock size={190} /></div>
+            <div className="caption">{active.dur} min countdown starts when you tap Start</div>
+          </div></div>
+          <div className="bottombar">
+            <button className="btn primary" onClick={startTimer}>Start</button>
+            <button className="text-link" onClick={() => { setScreen('home'); showToast('Snoozed', `${active.name} at 9:56`) }}>Remind me later</button>
+          </div>
+        </div>
+      )}
+
+      {screen === 'timer' && active && (
+        <div className="screen">
+          <TopBar title={active.name} />
+          <div className="scroll"><div className="content" style={{ paddingTop: 4 }}>
+            {timer.running
+              ? <div className="timer-pill run"><span className="d" />Break in progress</div>
+              : <div className="timer-pill pause"><Icon name="pause" size={12} />Paused</div>}
+            <div className="time-left">Time left</div>
+            <div className="countdown">{mmss(timer.left)}</div>
+            <div className="progress"><div style={{ width: `${((timer.total - timer.left) / timer.total) * 100}%` }} /></div>
+            <div className="elapsed">{mmss(timer.total - timer.left)} of {active.dur} min</div>
+            <div className="clock-wrap"><Clock size={200} /></div>
+            <div className="caption" style={{ fontSize: 16 }}>{active.desc}</div>
+          </div></div>
+          <div className="bottombar">
+            <div className="bottom-hint">Saved automatically when the timer ends</div>
+            <div className="btn-row">
+              {timer.running
+                ? <button className="btn secondary" onClick={() => setTimer({ ...timer, running: false })}>Pause</button>
+                : <button className="btn primary" onClick={() => setTimer({ ...timer, running: true })}>Resume</button>}
+              <button className="btn danger" onClick={() => { setTimer({ ...timer, running: false }); setDialog('end') }}>End early</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {screen === 'done' && active && (
+        <div className="screen">
+          <div className="scroll">
+            <div className="done-card">
+              <div className="badge"><Icon name="check" size={36} stroke={2.6} /></div>
+              <h2>{result === 'full' ? 'Nicely done!' : 'Break saved'}</h2>
+              <p>{result === 'full' ? `You completed ${active.dur} min of ${active.name}.` : `You took ${mmss(timer.total - timer.left)} of ${active.dur} min. Every bit counts.`}</p>
+            </div>
+            <div className="saved-chip"><Icon name="checkCircle" size={18} />Saved to your Activity Log</div>
+          </div>
+          <div className="bottombar">
+            <button className="btn primary" onClick={() => { setScreen('home'); showToast(result === 'full' ? 'Done' : 'Ended early', `${active.name} at ${fmtTime(active.time)}`) }}>Back to Home</button>
+          </div>
+        </div>
+      )}
+
+      {toast && (screen === 'home') && (
+        <div className="toast" style={{ top: 'calc(var(--safe-top) + 74px)' }} role="status">
+          <Icon name="checkCircle" size={20} style={{ color: '#34c759', flex: 'none' }} />
+          <div className="msg"><b>{toast.title}</b> · {toast.rest}</div>
+          {toast.undo && <button className="undo" onClick={undo}>Undo</button>}
+        </div>
+      )}
+
+      {dialog === 'discard' && (
+        <Dialog icon="trash" iconBg="var(--red-soft)" iconColor="var(--red)" title="Discard this activity?" text="Your choices won’t be saved."
+          keep="Keep editing" confirm="Discard" onKeep={() => setDialog(null)} onConfirm={goHome} />
+      )}
+      {dialog === 'end' && (
+        <Dialog icon="alert" iconBg="var(--amber-soft)" iconColor="var(--amber)" title="End break early?" text="It will be saved as “Ended early”."
+          keep="Keep going" confirm="End now" onKeep={() => { setDialog(null); setTimer({ ...timer, running: true }) }} onConfirm={() => finish('early')} />
+      )}
+
+      {sheet === 'other' && (
+        <Sheet title="Other times" onClose={() => setSheet(null)}>
+          {OTHER_TIMES.map((t) => {
+            const taken = takenTimes.has(t)
+            return (
+              <button key={t} disabled={taken} style={taken ? { opacity: 0.45 } : null} onClick={() => { setDraft({ ...draft, time: t }); setSheet(null) }}>
+                <Icon name="clock" size={20} style={{ color: 'var(--tab-blue)' }} /><span style={{ flex: 1, fontWeight: 600 }}>{t}</span>
+                <span className="s">{taken ? 'Taken' : 'Free'}</span>
+              </button>
+            )
+          })}
+        </Sheet>
+      )}
+      {sheet === 'ideas' && (
+        <Sheet title="Create your own" onClose={() => setSheet(null)}>
+          {CUSTOM_IDEAS.map((i) => (
+            <button key={i.name} onClick={() => { setDraft({ ...draft, habit: 'custom', customName: i.name, customInfo: i.info }); setSheet(null) }}>
+              <div className="habit-tile" style={{ width: 36, height: 36 }}><Icon name="sparkles" size={18} /></div>
+              <div style={{ flex: 1 }}><div style={{ fontWeight: 600 }}>{i.name}</div><div className="s">{i.info}</div></div>
+            </button>
+          ))}
+        </Sheet>
+      )}
+    </div>
+  )
+}
+
+const mmss = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
+
+// ---------- Home ----------
+function Home({ acts, editMode, onToggleEdit, onCard, onAdd, onReset }) {
+  return (
+    <div className="screen home">
+      <header className="home-header">
+        <button className="glass-btn" onClick={onToggleEdit} aria-pressed={editMode}>{editMode ? 'Done' : 'Edit'}</button>
+        <div className="logo"><LogoMark size={36} /><span className="wordmark">Better <b>Day</b></span></div>
+        <span className="header-spacer" />
+      </header>
+      {editMode && (
+        <div className="edit-banner"><Icon name="pencil" size={16} />Edit mode · tap an activity to change its time or length</div>
+      )}
+      <div className="scroll">
+        <div className="today-row">
+          <span><b>Today</b> · Tue 27 Oct</span>
+          <span className="sync-chip"><Icon name="checkCircle" size={14} style={{ color: 'var(--green)' }} />Synced just now</span>
+        </div>
+        <div className="timeline">
+          <div className="timeline-line" />
+          {acts.map((a, i) => {
+            const side = i % 2 === 0 ? 'right' : 'left'
+            return (
+              <div className="tl-row" key={a.id}>
+                <div className="tl-tick" style={side === 'right' ? { left: 'calc(50% + 1px)' } : { right: 'calc(50% + 1px)' }} />
+                <div className="tl-time" style={side === 'right' ? { right: 'calc(50% + 22px)' } : { left: 'calc(50% + 22px)' }}>{fmtHome(a.time)}</div>
+                <ActivityCard a={a} side={side} editMode={editMode} onClick={() => onCard(a.id)} />
+              </div>
+            )
+          })}
+        </div>
+        <button className="add-btn" onClick={onAdd}><Icon name="plus" size={18} stroke={2.4} />Add Activity</button>
+        <button className="reset-link" onClick={onReset}>Reset demo data</button>
+        <div className="home-bottom-space" />
+      </div>
+      <nav className="tabbar" aria-label="Main">
+        <div className="tab active"><Icon name="house" size={24} />Home</div>
+        <div className="tab"><Icon name="users" size={24} />Friends</div>
+        <div className="tab"><Icon name="history" size={24} />Activity Log</div>
+        <div className="tab"><Icon name="gear" size={24} />Settings</div>
+      </nav>
+    </div>
+  )
+}
+
+function ActivityCard({ a, side, editMode, onClick }) {
+  const doneSeed = a.seededDone
+  return (
+    <button className={`card ${side}${doneSeed ? ' done' : ''}${a.isNew ? ' is-new' : ''}`} onClick={onClick}>
+      {a.isNew && <span className="card-tag new">New</span>}
+      {!doneSeed && a.status === 'done' && <span className="card-tag done"><Icon name="checkCircle" size={12} />Done</span>}
+      {a.status === 'early' && <span className="card-tag early"><Icon name="alert" size={12} />Ended early</span>}
+      <div className="card-head">
+        <span className="card-title">{a.name}</span>
+        {editMode ? <span className="pencil-badge"><Icon name="pencil" size={13} /></span> : <Icon name="chevronRight" size={18} className="chev" />}
+      </div>
+      <div className="card-meta">
+        {doneSeed
+          ? (<><span className="tile green"><Icon name="check" size={16} stroke={3} /></span>Done · {a.doneAt}</>)
+          : (<><span className="tile"><Icon name={a.icon} size={16} /></span>{a.dur} min{a.reminderOn && <Icon name="bell" size={14} style={{ color: 'var(--tab-blue)' }} />}</>)}
+      </div>
+    </button>
+  )
+}
+
+// ---------- shared pieces ----------
+function TopBar({ title, onBack, action, onAction }) {
+  return (
+    <div className="topbar">
+      <div className="topbar-row">
+        <div>{onBack && <button className="circle-btn" onClick={onBack} aria-label="Back"><Icon name="chevronLeft" size={22} /></button>}</div>
+        <div className="topbar-title">{title}</div>
+        <div style={{ justifySelf: 'end' }}>{action && <button className="topbar-action" onClick={onAction}>{action}</button>}</div>
+      </div>
+    </div>
+  )
+}
+
+function StepScreen({ step, title = 'New Activity', label, onBack, onCancel, bottom, children }) {
+  return (
+    <div className="screen">
+      <div className="topbar">
+        <div className="topbar-row">
+          <div><button className="circle-btn" onClick={onBack} aria-label="Back"><Icon name="chevronLeft" size={22} /></button></div>
+          <div className="topbar-title">{title}</div>
+          <button className="topbar-action" onClick={onCancel}>Cancel</button>
+        </div>
+        <div className="stepbars">{[1, 2, 3].map((n) => <span key={n} className={n <= step ? 'on' : ''} />)}</div>
+        <div className="step-label">{step <= 3 ? `Step ${step} of 3 · ${label}` : label}</div>
+      </div>
+      <div className="scroll"><div className="content">{children}</div></div>
+      {bottom}
+    </div>
+  )
+}
+
+function StepBottom({ ok, hint, okText, nextLabel = 'Confirm & continue', fromReview, onNext, onCancelEdit, onConfirmEdit }) {
+  return (
+    <div className="bottombar">
+      <div className={'bottom-hint' + (ok ? ' ok' : '')}>
+        {ok ? (<><Icon name="checkCircle" size={16} style={{ color: 'var(--green)' }} />{okText}</>) : hint}
+      </div>
+      {fromReview ? (
+        <div className="btn-row">
+          <button className="btn secondary" onClick={onCancelEdit}>Cancel</button>
+          <button className="btn primary" disabled={!ok} onClick={onConfirmEdit}>Confirm</button>
+        </div>
+      ) : (
+        <button className="btn primary" disabled={!ok} onClick={onNext}>{nextLabel}</button>
+      )}
+    </div>
+  )
+}
+
+function Segmented({ options, value, onChange }) {
+  return (
+    <div className="seg" role="radiogroup">
+      {options.map((o) => (
+        <button key={o.v} role="radio" aria-checked={value === o.v} className={value === o.v ? 'on' : ''} onClick={() => onChange(o.v)}>{o.label}</button>
+      ))}
+    </div>
+  )
+}
+
+function ReminderControl({ on, value, onToggle, onChange }) {
+  return (
+    <>
+      <div className="rem-head">
+        <div className="rem-icon"><Icon name="bell" size={20} /></div>
+        <div className="grow"><div className="t">Remind me</div><div className="s">A notification before it starts</div></div>
+        <button className={'switch' + (on ? ' on' : '')} role="switch" aria-checked={on} aria-label="Remind me" onClick={onToggle} />
+      </div>
+      {on
+        ? <div className="rem-body"><Segmented options={REMINDERS} value={value} onChange={onChange} /></div>
+        : <div className="rem-off">No reminder for this activity.</div>}
+    </>
+  )
+}
+
+function SumRow({ icon, k, v, onEdit }) {
+  return (
+    <button className="sum-row" onClick={onEdit}>
+      <Icon name={icon} size={20} className="ri" />
+      <span className="k">{k}</span>
+      <span className="v">{v}</span>
+      <span className="e">Edit<Icon name="chevronRight" size={16} /></span>
+    </button>
+  )
+}
+
+function DayPreview({ acts, time, name }) {
+  const t = toMin(time)
+  const prev = [...acts].reverse().find((a) => toMin(a.time) < t)
+  const next = acts.find((a) => toMin(a.time) > t)
+  return (
+    <div className="day-card">
+      {prev && <div className="day-row"><span className="t">{prev.time}</span><span className="dot" /><span className="n">{prev.name}</span></div>}
+      <div className="day-row new"><span className="t">{time}</span><span className="dot" /><span className="n">{name}<span className="new-pill">New</span></span></div>
+      {next && <div className="day-row"><span className="t">{next.time}</span><span className="dot" /><span className="n">{next.name}</span></div>}
+    </div>
+  )
+}
+
+function Dialog({ icon, iconBg, iconColor, title, text, keep, confirm, onKeep, onConfirm }) {
+  return (
+    <div className="overlay" role="dialog" aria-modal="true">
+      <div className="dialog">
+        <div className="ic" style={{ background: iconBg, color: iconColor }}><Icon name={icon} size={22} /></div>
+        <h3>{title}</h3>
+        <p>{text}</p>
+        <div className="row">
+          <button style={{ background: 'var(--soft)', color: 'var(--blue)' }} onClick={onKeep}>{keep}</button>
+          <button style={{ background: 'var(--red-soft)', color: 'var(--red)' }} onClick={onConfirm}>{confirm}</button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+function Sheet({ title, onClose, children }) {
+  return (
+    <div className="overlay bottom" onClick={onClose}>
+      <div className="sheet" onClick={(e) => e.stopPropagation()}>
+        <div className="grabber" />
+        <div className="sheet-head"><h3>{title}</h3><button className="topbar-action" onClick={onClose}>Close</button></div>
+        <div className="sheet-list">{children}</div>
+      </div>
+    </div>
+  )
+}
