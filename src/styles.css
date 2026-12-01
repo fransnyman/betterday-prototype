@@ -25,16 +25,23 @@
 }
 
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-html, body { margin: 0; height: 100%; background: #dfe3ea; }
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+html, body { margin: 0; height: 100%; overflow: hidden; background: #dfe3ea; }
 body { font-family: var(--font); color: var(--ink); -webkit-font-smoothing: antialiased; overscroll-behavior: none; }
 button { font: inherit; color: inherit; border: 0; background: none; padding: 0; cursor: pointer; }
 #root { height: 100%; }
 
+/* The app always fills exactly the visible screen. position: fixed + inset 0 follows the
+   browser's real visible area (also in Safari, WeChat and other in-app browsers), so the
+   bottom buttons never hide behind a toolbar and the page never scrolls sideways. */
 .app {
-  position: relative;
+  position: fixed;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  right: 0;
   width: 100%;
   max-width: 440px;
-  height: 100dvh;
   margin: 0 auto;
   overflow: hidden;
   background: var(--home-bg);
@@ -43,10 +50,14 @@ button { font: inherit; color: inherit; border: 0; background: none; padding: 0;
   .app { box-shadow: 0 10px 40px rgba(17, 24, 39, 0.18); }
 }
 
+/* Phone-only details, shown when the app is displayed in a phone frame on a computer. */
+.device-status, .device-home { display: none; }
+
 .screen { position: absolute; inset: 0; display: flex; flex-direction: column; background: var(--bg); animation: fadeIn 0.18s ease-out; }
 .screen.home { background: var(--home-bg); }
 @keyframes fadeIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
-.scroll { flex: 1; overflow-y: auto; -webkit-overflow-scrolling: touch; }
+.scroll { flex: 1; min-height: 0; overflow-x: hidden; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; scrollbar-width: none; }
+.scroll::-webkit-scrollbar { display: none; }
 
 /* ---------- Home header ---------- */
 .home-header { background: var(--blue); color: #fff; padding: calc(var(--safe-top) + 14px) 16px 14px; display: flex; align-items: center; position: relative; z-index: 3; }
@@ -126,11 +137,11 @@ button { font: inherit; color: inherit; border: 0; background: none; padding: 0;
 .chip .change { color: var(--blue); font-weight: 600; }
 .chip .dot { color: var(--gray-2); font-weight: 400; }
 
-.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-top: 20px; }
-.grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
-.grid4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; margin-top: 20px; }
+.grid3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.grid4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
 
-.opt { position: relative; background: #fff; border-radius: 20px; box-shadow: var(--shadow); padding: 16px; text-align: left; border: 2px solid transparent; transition: border-color 0.12s, background 0.12s; }
+.opt { position: relative; min-width: 0; background: #fff; border-radius: 20px; box-shadow: var(--shadow); padding: 16px; text-align: left; border: 2px solid transparent; transition: border-color 0.12s, background 0.12s; }
 .opt.sel { border-color: var(--blue); background: var(--selected); }
 .radio { position: absolute; top: 14px; right: 14px; width: 22px; height: 22px; border-radius: 11px; border: 1.5px solid #c9ced8; background: #fff; }
 .opt.sel .radio { border: 0; background: var(--blue); display: grid; place-items: center; color: #fff; }
@@ -156,7 +167,8 @@ button { font: inherit; color: inherit; border: 0; background: none; padding: 0;
 .time-opt { min-height: 90px; padding: 12px 14px; border-radius: 18px; }
 .time-opt .v { font-size: 25px; font-weight: 700; letter-spacing: -0.5px; }
 .time-opt .cap { margin-top: 14px; font-size: 13px; color: var(--green); font-weight: 500; }
-.time-opt .other { display: flex; align-items: center; gap: 6px; font-size: 19px; font-weight: 700; margin-top: 3px; }
+.time-opt .other { display: flex; align-items: center; gap: 5px; font-size: clamp(15px, 4.6vw, 19px); font-weight: 700; margin-top: 3px; white-space: nowrap; min-width: 0; }
+.time-opt .other svg { flex: none; }
 .time-opt .cap.gray { color: var(--gray); }
 .time-opt .radio { top: 10px; right: 10px; width: 20px; height: 20px; }
 .time-opt:not(.sel) .radio { display: none; }
@@ -285,7 +297,44 @@ button { font: inherit; color: inherit; border: 0; background: none; padding: 0;
   .content { padding-left: 18px; padding-right: 18px; }
   .headline { font-size: 26px; }
   .grid2 { gap: 10px; }
+  .grid3 { gap: 10px; }
   .dur .v { font-size: 36px; }
+  .time-opt { padding: 12px 10px; }
   .time-opt .v { font-size: 21px; }
+  .time-opt .radio { top: 6px; right: 6px; width: 17px; height: 17px; }
+  .time-opt .radio svg { width: 10px; height: 10px; }
+  .mini { padding: 10px 8px; }
+  .mini .v { font-size: 22px; }
+  .mini .radio { top: 5px; right: 5px; width: 16px; height: 16px; }
+  .mini .radio svg { width: 10px; height: 10px; }
   .seg button { font-size: 13px; }
+  .sum-row { padding: 0 16px; gap: 10px; }
+  .sum-row .k { width: 76px; font-size: 15px; }
+  .sum-row .v { font-size: 15px; }
+}
+@media (max-width: 340px) {
+  .time-opt .other svg { display: none; }
+  .time-opt .v { font-size: 19px; }
+  .mini .v { font-size: 20px; }
+  .countdown { font-size: 64px; }
+}
+
+/* On a computer: show the app as an iPhone-sized screen (390 px wide) that always fits
+   inside the browser window, with a status bar and home indicator like the Figma frames. */
+@media (hover: hover) and (pointer: fine) and (min-width: 600px) and (min-height: 600px) {
+  html, body { background: radial-gradient(circle at 50% 35%, #f1f4f9 0%, #d8dde6 75%); }
+  .app {
+    --safe-top: 47px;
+    --safe-bottom: 20px;
+    width: 390px;
+    max-width: none;
+    height: min(844px, calc(100vh - 56px));
+    margin: auto;
+    border-radius: 54px;
+    box-shadow: 0 0 0 11px #16181d, 0 0 0 12.5px #4a4e57, 0 30px 70px rgba(17, 24, 39, 0.35);
+  }
+  .device-status { display: flex; position: absolute; top: 0; left: 0; right: 0; height: 47px; z-index: 9; align-items: center; justify-content: space-between; padding: 5px 28px 0 46px; font-size: 16px; font-weight: 600; color: var(--ink); pointer-events: none; }
+  .device-status.light { color: #fff; }
+  .device-status .icons { display: flex; align-items: center; gap: 6px; }
+  .device-home { display: block; position: absolute; bottom: 8px; left: 50%; width: 134px; height: 5px; margin-left: -67px; border-radius: 3px; background: var(--ink); z-index: 12; pointer-events: none; }
 }
