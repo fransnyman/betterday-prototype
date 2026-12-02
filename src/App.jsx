@@ -1,12 +1,13 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Icon, LogoMark, Clock } from './icons.jsx'
 import {
-  HABITS, HABIT_ORDER, CUSTOM_IDEAS, DURATIONS, REPEATS, TIMES, OTHER_TIMES, REMINDERS,
-  fmtHome, fmtTime, reminderLabel, seedActivities, newActivityFromDraft, sortByTime, toMin,
+  HABITS, HABIT_ORDER, CUSTOM_IDEAS, DURATIONS, REPEATS, TIMES, REMINDERS,
+  fmtHome, fmtTime, reminderLabel, seedActivities, newActivityFromDraft, sortByTime, toMin, fromMin,
 } from './data.js'
 
 const STORAGE_KEY = 'betterday-prototype-v1'
 const LAST_KEY = 'betterday-prototype-last'
+const WELCOME_KEY = 'betterday-prototype-welcome-seen'
 const emptyDraft = () => ({ habit: null, customName: '', customInfo: '', dur: null, repeat: 'Every day', time: null, reminderOn: true, reminder: '5' })
 // Settings offered by the "Use again" card until the participant saves an activity of their own.
 const DEFAULT_LAST = { habit: 'SB', customName: '', customInfo: '', dur: 10, repeat: 'Every day', time: '15:00', reminderOn: true, reminder: '5' }
@@ -30,7 +31,10 @@ function loadActivities() {
 export default function App() {
   const [acts, setActs] = useState(loadActivities)
   const [last, setLast] = useState(loadLast)
-  const [screen, setScreen] = useState('home')
+  // The welcome pages show the first time the app is opened (and again after "Reset demo data").
+  const [screen, setScreen] = useState(() => { try { return localStorage.getItem(WELCOME_KEY) ? 'home' : 'welcome' } catch { return 'welcome' } })
+  const [welcomePage, setWelcomePage] = useState(0)
+  const [timePick, setTimePick] = useState(null) // { target: 'add' | 'edit', value: 'HH:MM' }
   const [editMode, setEditMode] = useState(false)
   const [toast, setToast] = useState(null)
   const [dialog, setDialog] = useState(null) // 'discard' | 'end'
@@ -51,8 +55,9 @@ export default function App() {
   // Match the phone's browser bar to the screen: blue on Home, light grey elsewhere.
   useEffect(() => {
     const meta = document.querySelector('meta[name="theme-color"]')
-    if (meta) meta.setAttribute('content', screen === 'home' ? '#0088FF' : '#F2F3F7')
-  }, [screen])
+    const blue = screen === 'home' || (screen === 'welcome' && welcomePage === 0)
+    if (meta) meta.setAttribute('content', blue ? '#0088FF' : screen === 'welcome' ? '#FAFAFA' : '#F2F3F7')
+  }, [screen, welcomePage])
 
   // Toasts disappear after 4 seconds.
   useEffect(() => {
@@ -66,7 +71,19 @@ export default function App() {
   const showToast = (title, rest, undoSnapshot) => setToast({ title, rest, undo: undoSnapshot || null, key: Date.now() })
   const undo = () => { if (toast?.undo) { setActs(toast.undo); showToast('Undone', 'your last change was reverted') } }
 
-  const goHome = () => { setDialog(null); setSheet(null); setScreen('home') }
+  const goHome = () => { setDialog(null); setSheet(null); setTimePick(null); setScreen('home') }
+  const finishWelcome = () => { try { localStorage.setItem(WELCOME_KEY, '1') } catch { /* ignore */ } setWelcomePage(0); setScreen('home') }
+
+  // The activity (if any) whose slot overlaps [time, time + dur). Used to warn, never to block.
+  const overlapWith = (time, dur, excludeId) => {
+    if (!time || !dur) return null
+    const s = toMin(time), e = s + dur
+    return sorted.find((a) => a.id !== excludeId && toMin(a.time) < e && s < toMin(a.time) + a.dur) || null
+  }
+  const endOf = (a) => fmtTime(fromMin((toMin(a.time) + a.dur) % (24 * 60)))
+  const clashNote = (clash) => clash && (
+    <div className="plan-check warn"><Icon name="alert" size={18} />Overlaps with {clash.name} ({fmtTime(clash.time)}–{endOf(clash)}) · you can still save</div>
+  )
 
   // ---------- add flow ----------
   const startAdd = () => { setDraft(emptyDraft()); setFromReview(false); setEditMode(false); setToast(null); setScreen('add1') }
@@ -142,15 +159,16 @@ export default function App() {
   useEffect(() => { if (screen === 'timer' && timer.left === 0) finish('full') }, [timer.left, screen]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const resetDemo = () => {
-    try { localStorage.removeItem(STORAGE_KEY); localStorage.removeItem(LAST_KEY) } catch { /* ignore */ }
-    setActs(seedActivities()); setLast(DEFAULT_LAST); setEditMode(false); setDraft(emptyDraft()); setScreen('home')
-    showToast('Demo data reset', 'ready for the next participant')
+    try { localStorage.removeItem(STORAGE_KEY); localStorage.removeItem(LAST_KEY); localStorage.removeItem(WELCOME_KEY) } catch { /* ignore */ }
+    setActs(seedActivities()); setLast(DEFAULT_LAST); setEditMode(false); setDraft(emptyDraft()); setToast(null)
+    setWelcomePage(0); setScreen('welcome') // the next participant starts from the welcome pages
   }
 
   return (
     <div className="app">
-      <StatusBar light={screen === 'home'} />
+      <StatusBar light={screen === 'home' || (screen === 'welcome' && welcomePage === 0)} />
       <div className="device-home" />
+      {screen === 'welcome' && <Welcome page={welcomePage} setPage={setWelcomePage} onDone={finishWelcome} />}
       {screen === 'home' && (
         <Home acts={sorted} editMode={editMode} onToggleEdit={() => { setEditMode(!editMode); setToast(null) }}
           onCard={(id) => (editMode ? openEdit(id) : openActivity(id))} onAdd={startAdd} onReset={resetDemo} />
@@ -224,7 +242,7 @@ export default function App() {
           bottom={<StepBottom ok={!!draft.time} hint="Choose a time to continue" okText={draft.time ? `${fmtTime(draft.time)} · Reminder: ${reminderLabel(draft.reminderOn, draft.reminder)}` : ''}
             nextLabel="Confirm & review" fromReview={fromReview} onNext={() => setScreen('review')} onCancelEdit={cancelReviewEdit} onConfirmEdit={confirmReviewEdit} />}>
           <h1 className="headline">When should it start?</h1>
-          <p className="subtitle">Free times in today’s plan.</p>
+          <p className="subtitle">Pick a free time, or choose any time with Other.</p>
           {!fromReview && (
             <div className="chip">{draftName}<span className="dot">·</span>{draft.dur} min<span className="dot">·</span>{draft.repeat}<span className="sep" />
               <button className="change" onClick={() => setScreen('add2')}>Change</button></div>
@@ -240,23 +258,15 @@ export default function App() {
                 </button>
               )
             })}
-            {(() => {
-              const otherSel = draft.time && OTHER_TIMES.includes(draft.time)
-              return (
-                <button className={'opt time-opt' + (otherSel ? ' sel' : '')} onClick={() => setSheet('other')}>
-                  <span className="radio"><Icon name="check" size={12} stroke={3} /></span>
-                  {otherSel ? <div className="v">{draft.time}</div> : <div className="other"><Icon name="clock" size={18} />Other…</div>}
-                  <div className="cap gray">{otherSel ? 'Other time' : 'More times'}</div>
-                </button>
-              )
-            })()}
+            <OtherTimeTile selected={!!draft.time && !TIMES.includes(draft.time)} time={draft.time}
+              onClick={() => setTimePick({ target: 'add', value: draft.time || '14:00' })} />
           </div>
           <div className="panel" style={{ marginTop: 24 }}>
             <ReminderControl on={draft.reminderOn} value={draft.reminder} onToggle={() => setDraft({ ...draft, reminderOn: !draft.reminderOn })} onChange={(v) => setDraft({ ...draft, reminder: v })} />
           </div>
-          {draft.time && (
+          {draft.time && (clashNote(overlapWith(draft.time, draft.dur)) || (
             <div className="plan-check"><Icon name="checkCircle" size={18} />Fits your plan – nothing else at {fmtTime(draft.time)}</div>
-          )}
+          ))}
         </StepScreen>
       )}
 
@@ -283,7 +293,12 @@ export default function App() {
             <SumRow icon="clock" k="Time" v={fmtTime(draft.time)} onEdit={() => editFromReview('add3')} />
             <SumRow icon="bell" k="Reminder" v={reminderLabel(draft.reminderOn, draft.reminder)} onEdit={() => editFromReview('add3')} />
           </div>
-          <div className="day-head"><div className="label">In your day</div><div className="ok-chip"><Icon name="checkCircle" size={14} />No clashes</div></div>
+          <div className="day-head"><div className="label">In your day</div>{(() => {
+            const clash = overlapWith(draft.time, draft.dur)
+            return clash
+              ? <div className="ok-chip warn"><Icon name="alert" size={14} />Overlaps {clash.name}</div>
+              : <div className="ok-chip"><Icon name="checkCircle" size={14} />No clashes</div>
+          })()}</div>
           <DayPreview acts={sorted} time={draft.time} name={draftName} />
         </StepScreen>
       )}
@@ -313,14 +328,21 @@ export default function App() {
             <Segmented options={REPEATS.map((r) => ({ v: r, label: r }))} value={editDraft.repeat} onChange={(v) => setEditDraft({ ...editDraft, repeat: v })} />
             <div className="label">Start time</div>
             <div className="grid3">
-              {editAct.options.map((t) => (
-                <button key={t} className={'opt time-opt' + (editDraft.time === t ? ' sel' : '')} onClick={() => setEditDraft({ ...editDraft, time: t })}>
-                  <span className="radio"><Icon name="check" size={12} stroke={3} /></span>
-                  <div className="v">{fmtTime(t)}</div>
-                  <div className="cap">{t === editAct.baseTime ? 'Usual' : 'Free'}</div>
-                </button>
-              ))}
+              {editTimeOptions(editAct.baseTime).map((t) => {
+                const taken = t !== editAct.baseTime && acts.some((a) => a.id !== editAct.id && a.time === t)
+                const busy = !taken && t !== editAct.baseTime && overlapWith(t, editDraft.dur, editAct.id)
+                return (
+                  <button key={t} disabled={taken} style={taken ? { opacity: 0.5 } : null} className={'opt time-opt' + (editDraft.time === t ? ' sel' : '')} onClick={() => setEditDraft({ ...editDraft, time: t })}>
+                    <span className="radio"><Icon name="check" size={12} stroke={3} /></span>
+                    <div className="v">{fmtTime(t)}</div>
+                    <div className={'cap' + (taken ? ' gray' : busy ? ' warn' : '')}>{t === editAct.baseTime ? 'Usual' : taken ? 'Taken' : busy ? 'Busy' : 'Free'}</div>
+                  </button>
+                )
+              })}
+              <OtherTimeTile selected={!editTimeOptions(editAct.baseTime).includes(editDraft.time)} time={editDraft.time}
+                onClick={() => setTimePick({ target: 'edit', value: editDraft.time })} />
             </div>
+            {clashNote(overlapWith(editDraft.time, editDraft.dur, editAct.id))}
             <div className="panel" style={{ marginTop: 24 }}>
               <ReminderControl on={editDraft.reminderOn} value={editDraft.reminder} onToggle={() => setEditDraft({ ...editDraft, reminderOn: !editDraft.reminderOn })} onChange={(v) => setEditDraft({ ...editDraft, reminder: v })} />
             </div>
@@ -422,19 +444,15 @@ export default function App() {
           keep="Keep going" confirm="End now" onKeep={() => { setDialog(null); setTimer({ ...timer, running: true }) }} onConfirm={() => finish('early')} />
       )}
 
-      {sheet === 'other' && (
-        <Sheet title="Other times" onClose={() => setSheet(null)}>
-          {OTHER_TIMES.map((t) => {
-            const taken = takenTimes.has(t)
-            return (
-              <button key={t} disabled={taken} style={taken ? { opacity: 0.45 } : null} onClick={() => { setDraft({ ...draft, time: t }); setSheet(null) }}>
-                <Icon name="clock" size={20} style={{ color: 'var(--tab-blue)' }} /><span style={{ flex: 1, fontWeight: 600 }}>{t}</span>
-                <span className="s">{taken ? 'Taken' : 'Free'}</span>
-              </button>
-            )
-          })}
-        </Sheet>
-      )}
+      {timePick && (() => {
+        const forEdit = timePick.target === 'edit'
+        const dur = forEdit ? editDraft.dur : draft.dur
+        return (
+          <TimeSheet value={timePick.value} dur={dur} onClose={() => setTimePick(null)}
+            clashFor={(t) => overlapWith(t, dur, forEdit ? editAct.id : undefined)}
+            onSet={(t) => { if (forEdit) setEditDraft({ ...editDraft, time: t }); else setDraft({ ...draft, time: t }); setTimePick(null) }} />
+        )
+      })()}
       {sheet === 'ideas' && (
         <Sheet title="Create your own" onClose={() => setSheet(null)}>
           {CUSTOM_IDEAS.map((i) => (
@@ -450,6 +468,184 @@ export default function App() {
 }
 
 const mmss = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
+
+// Quick start-time choices on the Edit screen: an hour either side of the usual time, in 30-min steps.
+const editTimeOptions = (base) => [-60, -30, 0, 30, 60].map((d) => toMin(base) + d).filter((m) => m >= 0 && m < 24 * 60).map(fromMin)
+
+// ---------- free time choice ----------
+function OtherTimeTile({ selected, time, onClick }) {
+  return (
+    <button className={'opt time-opt' + (selected ? ' sel' : '')} onClick={onClick}>
+      <span className="radio"><Icon name="check" size={12} stroke={3} /></span>
+      {selected ? <div className="v">{fmtTime(time)}</div> : <div className="other"><Icon name="clock" size={18} />Other…</div>}
+      <div className="cap gray">{selected ? 'Tap to change' : 'Any time'}</div>
+    </button>
+  )
+}
+
+const HOURS = Array.from({ length: 24 }, (_, i) => String(i).padStart(2, '0'))
+const MINUTES = Array.from({ length: 12 }, (_, i) => String(i * 5).padStart(2, '0'))
+const ITEM_H = 40
+
+// iOS-style scroll wheel: scroll (or tap a number) to choose; the middle row is the value.
+function Wheel({ items, value, onChange, label }) {
+  const ref = useRef(null)
+  const timer = useRef(null)
+  useLayoutEffect(() => {
+    const i = items.indexOf(value)
+    if (ref.current && i >= 0) ref.current.scrollTop = i * ITEM_H
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
+  const onScroll = () => {
+    clearTimeout(timer.current)
+    timer.current = setTimeout(() => {
+      if (!ref.current) return
+      const i = Math.max(0, Math.min(items.length - 1, Math.round(ref.current.scrollTop / ITEM_H)))
+      if (items[i] !== value) onChange(items[i])
+    }, 90)
+  }
+  useEffect(() => () => clearTimeout(timer.current), [])
+  return (
+    <div className="wheel" ref={ref} onScroll={onScroll} role="listbox" aria-label={label}>
+      <div style={{ height: ITEM_H * 2 }} />
+      {items.map((it, i) => (
+        <div key={it} role="option" aria-selected={it === value} className={'wheel-item' + (it === value ? ' on' : '')}
+          onClick={() => { onChange(it); ref.current.scrollTo({ top: i * ITEM_H, behavior: 'smooth' }) }}>{it}</div>
+      ))}
+      <div style={{ height: ITEM_H * 2 }} />
+    </div>
+  )
+}
+
+function TimeSheet({ value, dur, clashFor, onSet, onClose }) {
+  const [h0, m0] = (value || '14:00').split(':')
+  const [h, setH] = useState(h0)
+  const [m, setM] = useState(MINUTES.includes(m0) ? m0 : String((Math.round(Number(m0) / 5) * 5) % 60).padStart(2, '0'))
+  const t = `${h}:${m}`
+  const clash = clashFor(t)
+  const end = fromMin((toMin(t) + (dur || 0)) % (24 * 60))
+  return (
+    <Sheet title="Choose a time" onClose={onClose} bare>
+      <div className="picker">
+        <div className="picker-band" />
+        <Wheel items={HOURS} value={h} onChange={setH} label="Hour" />
+        <div className="picker-colon">:</div>
+        <Wheel items={MINUTES} value={m} onChange={setM} label="Minutes" />
+      </div>
+      <div className={'picker-note' + (clash ? ' warn' : '')}>
+        {clash
+          ? (<><Icon name="alert" size={16} />Overlaps with {clash.name} at {fmtTime(clash.time)}</>)
+          : (<><Icon name="checkCircle" size={16} />{fmtTime(t)}–{fmtTime(end)} is free</>)}
+      </div>
+      <button className="btn primary" onClick={() => onSet(t)}>Set {fmtTime(t)}</button>
+    </Sheet>
+  )
+}
+
+// ---------- welcome pages (from the team's Figma welcome frames) ----------
+const WELCOME = [
+  { title: 'Welcome!', body: 'Better Day helps you plan short, healthy breaks between study sessions — and actually take them.' },
+  { title: 'Plan breaks on your timeline', body: 'Scroll to the end of your day and tap + Add Activity. Pick a habit and any time you like — you’ll get a gentle reminder before it starts.' },
+  { title: 'Take the break, see your progress', body: 'Start with one tap and follow the countdown. Every break is saved — share it so friends can cheer you on.' },
+]
+
+function Welcome({ page, setPage, onDone }) {
+  const touchX = useRef(null)
+  const last = WELCOME.length - 1
+  const next = () => (page < last ? setPage(page + 1) : onDone())
+  const onTouchStart = (e) => { touchX.current = e.touches[0].clientX }
+  const onTouchEnd = (e) => {
+    if (touchX.current == null) return
+    const dx = e.changedTouches[0].clientX - touchX.current
+    touchX.current = null
+    if (dx < -50 && page < last) setPage(page + 1)
+    if (dx > 50 && page > 0) setPage(page - 1)
+  }
+  return (
+    <div className="screen welcome" key={page} onTouchStart={onTouchStart} onTouchEnd={onTouchEnd}>
+      <div className="scroll">
+        {page === 0 ? (
+          <div className="wl-hero">
+            <span className="wl-bubble b1" /><span className="wl-bubble b2" /><span className="wl-bubble b3" />
+            <button className="wl-skip light" onClick={onDone}>Skip</button>
+            <div className="wl-icon"><AppIcon /></div>
+            <div className="wl-wordmark">Better <b>Day</b></div>
+            <div className="wl-tag">Small breaks. Better days.</div>
+          </div>
+        ) : (
+          <div className="wl-top">
+            <button className="circle-btn" onClick={() => setPage(page - 1)} aria-label="Back"><Icon name="chevronLeft" size={22} /></button>
+            {page < last && <button className="wl-skip" onClick={onDone}>Skip</button>}
+          </div>
+        )}
+        {page === 1 && <TimelineIllustration />}
+        {page === 2 && <BreakIllustration />}
+        <div className="wl-text">
+          <h1>{WELCOME[page].title}</h1>
+          <p>{WELCOME[page].body}</p>
+          <div className="wl-dots">
+            {WELCOME.map((w, i) => <button key={w.title} className={i === page ? 'on' : ''} aria-label={`Page ${i + 1}`} onClick={() => setPage(i)} />)}
+          </div>
+        </div>
+      </div>
+      <div className="bottombar"><button className="btn primary" onClick={next}>{page < last ? 'Next' : 'Get started'}</button></div>
+    </div>
+  )
+}
+
+// App icon used on the welcome page (same mark as the header logo, on a white tile).
+function AppIcon() {
+  return (
+    <svg width="58" height="58" viewBox="0 0 48 48" fill="none" aria-hidden="true">
+      <circle cx="24" cy="24" r="20.5" stroke="#E3E7EE" strokeWidth="3.2" />
+      <path d="M24 3.5A20.5 20.5 0 0 1 41.75 34.25" stroke="#0088FF" strokeWidth="3.2" strokeLinecap="round" />
+      <path d="M17 31.5a7 7 0 0 1 14 0z" fill="#FFB020" />
+      <path d="M12.5 31.5H35.5" stroke="#111827" strokeWidth="2.6" strokeLinecap="round" />
+      <path d="M24 21.5V18.5M16.93 24.43L14.81 22.31M31.07 24.43L33.19 22.31" stroke="#FFB020" strokeWidth="2.2" strokeLinecap="round" />
+    </svg>
+  )
+}
+
+function TimelineIllustration() {
+  const rows = [
+    { side: 'left', name: 'Screen Break', icon: 'eye', dur: 10, time: '10:00' },
+    { side: 'right', name: 'Walk Outside', icon: 'sun', dur: 20, time: '16:00' },
+    { side: 'left', name: 'Stretch', icon: 'stretch', dur: 5, time: '18:00' },
+  ]
+  return (
+    <div className="wl-card" aria-hidden="true">
+      <div className="wl-tl">
+        <div className="wl-line" />
+        <span className="wl-chip"><Icon name="bell" size={12} />Reminder 5 min before</span>
+        {rows.map((r) => (
+          <div className="wl-row" key={r.name}>
+            <div className={'wl-mini ' + r.side}>
+              <div className="n">{r.name}</div>
+              <div className="m"><span className="tile"><Icon name={r.icon} size={12} /></span>{r.dur} min</div>
+            </div>
+            <div className={'wl-time ' + r.side}>{r.time}</div>
+          </div>
+        ))}
+        <div className="wl-add"><Icon name="plus" size={14} stroke={2.4} />Add Activity</div>
+      </div>
+    </div>
+  )
+}
+
+function BreakIllustration() {
+  return (
+    <div className="wl-card center" aria-hidden="true">
+      <div className="timer-pill run" style={{ marginTop: 0 }}><span className="d" />Break in progress</div>
+      <div className="time-left" style={{ marginTop: 10 }}>Time left</div>
+      <div className="countdown" style={{ fontSize: 56 }}>4:59</div>
+      <div className="progress" style={{ margin: '10px 4px 0' }}><div style={{ width: '20%' }} /></div>
+      <div className="saved-chip" style={{ marginTop: 16 }}><Icon name="checkCircle" size={16} />Saved to your Activity Log</div>
+      <div className="wl-cheer">
+        <span className="av">M</span>
+        <div><div className="n">Maya cheered your break</div><div className="s"><Icon name="heart" size={12} style={{ color: 'var(--red)' }} />Keep it up! · just now</div></div>
+      </div>
+    </div>
+  )
+}
 
 // ---------- Home ----------
 function Home({ acts, editMode, onToggleEdit, onCard, onAdd, onReset }) {
@@ -643,13 +839,13 @@ function Dialog({ icon, iconBg, iconColor, title, text, keep, confirm, onKeep, o
   )
 }
 
-function Sheet({ title, onClose, children }) {
+function Sheet({ title, onClose, bare, children }) {
   return (
     <div className="overlay bottom" onClick={onClose}>
       <div className="sheet" onClick={(e) => e.stopPropagation()}>
         <div className="grabber" />
         <div className="sheet-head"><h3>{title}</h3><button className="topbar-action" onClick={onClose}>Close</button></div>
-        <div className="sheet-list">{children}</div>
+        <div className={bare ? 'sheet-body' : 'sheet-list'}>{children}</div>
       </div>
     </div>
   )
