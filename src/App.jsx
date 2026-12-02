@@ -8,13 +8,17 @@ import {
 const STORAGE_KEY = 'betterday-prototype-v1'
 const LAST_KEY = 'betterday-prototype-last'
 const WELCOME_KEY = 'betterday-prototype-welcome-seen'
+// This link is only used for testing, so every new visit starts fresh: welcome pages + demo data.
+// State lives in sessionStorage: it survives an accidental reload, but not a new tab or a new
+// opening of the link. Data saved by older versions (localStorage) is cleared so it can't leak in.
+try { [STORAGE_KEY, LAST_KEY, WELCOME_KEY].forEach((k) => localStorage.removeItem(k)) } catch { /* ignore */ }
 const emptyDraft = () => ({ habit: null, customName: '', customInfo: '', dur: null, repeat: 'Every day', time: null, reminderOn: true, reminder: '5' })
 // Settings offered by the "Use again" card until the participant saves an activity of their own.
 const DEFAULT_LAST = { habit: 'SB', customName: '', customInfo: '', dur: 10, repeat: 'Every day', time: '15:00', reminderOn: true, reminder: '5' }
 
 function loadLast() {
   try {
-    const raw = localStorage.getItem(LAST_KEY)
+    const raw = sessionStorage.getItem(LAST_KEY)
     if (raw) { const parsed = JSON.parse(raw); if (parsed && parsed.habit && parsed.dur && parsed.time) return parsed }
   } catch { /* ignore */ }
   return DEFAULT_LAST
@@ -22,7 +26,7 @@ function loadLast() {
 
 function loadActivities() {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY)
+    const raw = sessionStorage.getItem(STORAGE_KEY)
     if (raw) { const parsed = JSON.parse(raw); if (Array.isArray(parsed) && parsed.length) return parsed }
   } catch { /* storage unavailable: start from the sample data */ }
   return seedActivities()
@@ -32,7 +36,7 @@ export default function App() {
   const [acts, setActs] = useState(loadActivities)
   const [last, setLast] = useState(loadLast)
   // The welcome pages show the first time the app is opened (and again after "Reset demo data").
-  const [screen, setScreen] = useState(() => { try { return localStorage.getItem(WELCOME_KEY) ? 'home' : 'welcome' } catch { return 'welcome' } })
+  const [screen, setScreen] = useState(() => { try { return sessionStorage.getItem(WELCOME_KEY) ? 'home' : 'welcome' } catch { return 'welcome' } })
   const [welcomePage, setWelcomePage] = useState(0)
   const [timePick, setTimePick] = useState(null) // { target: 'add' | 'edit', value: 'HH:MM' }
   const [editMode, setEditMode] = useState(false)
@@ -49,8 +53,8 @@ export default function App() {
   const [timer, setTimer] = useState({ total: 600, left: 600, running: true })
   const [result, setResult] = useState(null) // 'full' | 'early'
 
-  useEffect(() => { try { localStorage.setItem(STORAGE_KEY, JSON.stringify(acts)) } catch { /* ignore */ } }, [acts])
-  useEffect(() => { try { localStorage.setItem(LAST_KEY, JSON.stringify(last)) } catch { /* ignore */ } }, [last])
+  useEffect(() => { try { sessionStorage.setItem(STORAGE_KEY, JSON.stringify(acts)) } catch { /* ignore */ } }, [acts])
+  useEffect(() => { try { sessionStorage.setItem(LAST_KEY, JSON.stringify(last)) } catch { /* ignore */ } }, [last])
 
   // Match the phone's browser bar to the screen: blue on Home, light grey elsewhere.
   useEffect(() => {
@@ -72,7 +76,7 @@ export default function App() {
   const undo = () => { if (toast?.undo) { setActs(toast.undo); showToast('Undone', 'your last change was reverted') } }
 
   const goHome = () => { setDialog(null); setSheet(null); setTimePick(null); setScreen('home') }
-  const finishWelcome = () => { try { localStorage.setItem(WELCOME_KEY, '1') } catch { /* ignore */ } setWelcomePage(0); setScreen('home') }
+  const finishWelcome = () => { try { sessionStorage.setItem(WELCOME_KEY, '1') } catch { /* ignore */ } setWelcomePage(0); setScreen('home') }
 
   // The activity (if any) whose slot overlaps [time, time + dur). Used to warn, never to block.
   const overlapWith = (time, dur, excludeId) => {
@@ -159,7 +163,7 @@ export default function App() {
   useEffect(() => { if (screen === 'timer' && timer.left === 0) finish('full') }, [timer.left, screen]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const resetDemo = () => {
-    try { localStorage.removeItem(STORAGE_KEY); localStorage.removeItem(LAST_KEY); localStorage.removeItem(WELCOME_KEY) } catch { /* ignore */ }
+    try { sessionStorage.removeItem(STORAGE_KEY); sessionStorage.removeItem(LAST_KEY); sessionStorage.removeItem(WELCOME_KEY) } catch { /* ignore */ }
     setActs(seedActivities()); setLast(DEFAULT_LAST); setEditMode(false); setDraft(emptyDraft()); setToast(null)
     setWelcomePage(0); setScreen('welcome') // the next participant starts from the welcome pages
   }
