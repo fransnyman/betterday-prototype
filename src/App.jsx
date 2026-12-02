@@ -544,7 +544,7 @@ function TimeSheet({ value, dur, clashFor, onSet, onClose }) {
 // ---------- welcome pages (from the team's Figma welcome frames) ----------
 const WELCOME = [
   { title: 'Welcome!', body: 'Better Day helps you plan short, healthy breaks between study sessions — and actually take them.' },
-  { title: 'Plan breaks on your timeline', body: 'Scroll to the end of your day and tap + Add Activity. Pick a habit and any time you like — you’ll get a gentle reminder before it starts.' },
+  { title: 'Plan breaks on your timeline', body: 'Tap + Add Activity at the bottom of the screen to plan a new break. Pick a habit and any time you like — you’ll get a gentle reminder before it starts.' },
   { title: 'Take the break, see your progress', body: 'Start with one tap and follow the countdown. Every break is saved — share it so friends can cheer you on.' },
 ]
 
@@ -677,10 +677,11 @@ function Home({ acts, editMode, onToggleEdit, onCard, onAdd, onReset }) {
             )
           })}
         </div>
-        <button className="add-btn" onClick={onAdd}><Icon name="plus" size={18} stroke={2.4} />Add Activity</button>
         <button className="reset-link" onClick={onReset}>Reset demo data</button>
         <div className="home-bottom-space" />
       </div>
+      {/* Pinned above the navigation bar so it is always visible, however long the day is. */}
+      <button className="add-fab" onClick={onAdd}><Icon name="plus" size={20} stroke={2.6} />Add Activity</button>
       <nav className="tabbar" aria-label="Main">
         <div className="tab active"><Icon name="house" size={24} />Home</div>
         <div className="tab"><Icon name="users" size={24} />Friends</div>
